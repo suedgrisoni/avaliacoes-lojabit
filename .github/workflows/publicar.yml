@@ -1,0 +1,49 @@
+name: Publicar o mural
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["dados/estado.json", "README.md"]
+  schedule:
+    - cron: "23 9 * * *"   # todo dia às 06h23 de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  mural:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Montar o site (para aqui se o robô de avaliações vier estranho; o site antigo continua no ar)
+        id: montar
+        run: python3 gerar.py --saida _site
+      - name: Guardar a data da última mudança
+        if: steps.montar.outputs.mudou == 'sim'
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add dados/estado.json
+          git diff --cached --quiet || (git commit -m "Mural: conteúdo mudou em $(date -u +%F)" && git push)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: publicar
+        uses: actions/deploy-pages@v4
+      - name: Avisar os buscadores (IndexNow) quando o conteúdo mudou
+        if: steps.montar.outputs.mudou == 'sim'
+        run: python3 gerar.py --avisar
